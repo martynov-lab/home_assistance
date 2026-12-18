@@ -1,0 +1,232 @@
+openapi: 3.0.3
+info:
+  title: Meteo station API
+  version: "1.0.0"
+  description: |
+    REST API метеостанции на ESP32-C3 (CO2, температура, влажность, давление, батарея).
+
+    Поиск устройства в сети: mDNS-сервис `_meteo._tcp`, TXT-записи `id`, `fw`, `api`.
+    Также отвечает на `http://meteo.local` (имя задаётся в прошивке, DEVICE_NAME).
+
+    Время: `ts`, `measured_at`, `end` в секундах Unix (UTC). `null`, если время на устройстве ещё не известно.
+    Пропуски в данных и неисправные датчики приходят как `null`.
+    Датчики опрашиваются раз в 10 секунд, чаще опрашивать `/state` смысла нет.
+    CORS разрешён для всех источников (`Access-Control-Allow-Origin: *`).
+servers:
+  - url: http://meteo.local/api/v1
+  - url: http://{ip}/api/v1
+    variables:
+      ip:
+        default: 192.168.0.127
+paths:
+  /info:
+    get:
+      summary: Сведения об устройстве
+      operationId: getInfo
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Info" }
+  /state:
+    get:
+      summary: Текущие показания
+      operationId: getState
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/State" }
+  /history:
+    get:
+      summary: История для графиков
+      description: |
+        `hour` — 60 точек с шагом 60 с; `day` — 144 точки с шагом 600 с.
+        Массивы от старых к новым, последний элемент соответствует `end`.
+        Время точки i: `end - (length - 1 - i) * step`.
+        История копится в оперативной памяти и обнуляется при перезагрузке.
+        Первые 3 минуты после включения (прогрев датчика CO2) точки не пишутся.
+      operationId: getHistory
+      parameters:
+        - name: range
+          in: query
+          required: false
+          schema: { type: string, enum: [hour, day], default: hour }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/History" }
+        "400":
+          description: Неверный range
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /settings:
+    get:
+      summary: Настройки
+      operationId: getSettings
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+    post:
+      summary: Изменить настройки (любые поля)
+      description: Сохраняются в памяти устройства и переживают перезагрузку. В ответе — все настройки после изменения.
+      operationId: updateSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SettingsPatch" }
+            example: { led_enabled: false }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Settings" }
+        "400":
+          description: Неверный JSON или значения
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /co2/calibrate:
+    post:
+      summary: Калибровка нуля датчика CO2 (400 ppm)
+      description: Перед вызовом датчик должен 20+ минут пробыть на свежем воздухе (улица или открытое окно).
+      operationId: calibrateCo2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: { type: boolean, enum: [true] }
+      responses:
+        "200":
+          description: Команда отправлена
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+        "400":
+          description: Нет подтверждения
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /reboot:
+    post:
+      summary: Перезагрузить устройство
+      operationId: reboot
+      responses:
+        "200":
+          description: Устройство перезагрузится через ~0,3 с
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Ok" }
+components:
+  schemas:
+    Sensors:
+      type: object
+      required: [climate, co2, rtc]
+      properties:
+        climate: { type: string, enum: [bme280, bmp280], nullable: true, description: "null — датчик не найден" }
+        co2: { type: boolean, description: MH-Z19B отвечает }
+        rtc: { type: boolean, description: Часы DS3231 найдены }
+    Info:
+      type: object
+      required: [id, name, type, fw, api, ip, mac, rssi, uptime, time_valid, sensors]
+      properties:
+        id: { type: string, example: meteo-A1B2C3 }
+        name: { type: string, example: meteo }
+        type: { type: string, example: meteo }
+        fw: { type: string, example: 1.0.0 }
+        api: { type: integer, example: 1 }
+        ip: { type: string, example: 192.168.0.127 }
+        mac: { type: string, example: "34:85:18:A1:B2:C3" }
+        rssi: { type: integer, description: Уровень Wi-Fi, дБм, example: -61 }
+        uptime: { type: integer, description: Секунды с включения }
+        time_valid: { type: boolean }
+        sensors: { $ref: "#/components/schemas/Sensors" }
+        adc:
+          type: object
+          description: Raw ADC millivolts for diagnostics (firmware 1.0.1+)
+          properties:
+            bat_mv: { type: integer, description: "GPIO1, half of the battery voltage" }
+            chg_mv: { type: integer, description: GPIO3, charge detection input }
+    Battery:
+      type: object
+      required: [voltage, percent, charging]
+      properties:
+        voltage: { type: number, nullable: true, example: 3.95, description: "null when the reading is below 2.5 V (no battery or wiring fault)" }
+        percent: { type: integer, minimum: 0, maximum: 100, example: 75 }
+        charging: { type: boolean, description: Подключено питание к TP4056 }
+    State:
+      type: object
+      required: [ts, measured_at, uptime, co2, co2_level, co2_warming, temperature, humidity, pressure_hpa, pressure_mmhg, light, battery, led, sensors]
+      properties:
+        ts: { type: integer, nullable: true, description: Время ответа, Unix UTC }
+        measured_at: { type: integer, nullable: true, description: Время последнего опроса датчиков }
+        uptime: { type: integer }
+        co2: { type: integer, nullable: true, example: 812, description: ppm }
+        co2_level: { type: string, enum: [good, moderate, high], nullable: true, description: По порогам co2_yellow / co2_red из настроек }
+        co2_warming: { type: boolean, description: Первые 3 минуты после включения — показания CO2 неточные }
+        temperature: { type: number, nullable: true, example: 23.4, description: °C }
+        humidity: { type: number, nullable: true, example: 45.2, description: "%, null для BMP280" }
+        pressure_hpa: { type: number, nullable: true, example: 993.5 }
+        pressure_mmhg: { type: number, nullable: true, example: 745.2 }
+        light: { type: integer, minimum: 0, maximum: 4095, description: Сырое значение датчика света }
+        battery: { $ref: "#/components/schemas/Battery" }
+        led:
+          type: object
+          required: [enabled]
+          properties:
+            enabled: { type: boolean }
+        sensors: { $ref: "#/components/schemas/Sensors" }
+    History:
+      type: object
+      required: [range, step, end, count, series]
+      properties:
+        range: { type: string, enum: [hour, day] }
+        step: { type: integer, description: Шаг между точками, секунды }
+        end: { type: integer, nullable: true, description: Время последней точки, Unix UTC }
+        count: { type: integer, description: Сколько точек уже накоплено (остальные в начале массивов — null) }
+        series:
+          type: object
+          required: [co2, temperature, humidity, pressure_mmhg]
+          properties:
+            co2: { type: array, items: { type: number, nullable: true } }
+            temperature: { type: array, items: { type: number, nullable: true } }
+            humidity: { type: array, items: { type: number, nullable: true } }
+            pressure_mmhg: { type: array, items: { type: number, nullable: true } }
+    Settings:
+      type: object
+      required: [led_enabled, co2_abc, co2_yellow, co2_red]
+      properties:
+        led_enabled: { type: boolean, description: RGB-индикатор CO2 }
+        co2_abc: { type: boolean, description: Автокалибровка MH-Z19B (нужно проветривание раз в сутки) }
+        co2_yellow: { type: integer, minimum: 400, maximum: 5000, example: 800 }
+        co2_red: { type: integer, minimum: 400, maximum: 5000, example: 1200, description: Должен быть больше co2_yellow }
+    SettingsPatch:
+      type: object
+      properties:
+        led_enabled: { type: boolean }
+        co2_abc: { type: boolean }
+        co2_yellow: { type: integer, minimum: 400, maximum: 5000 }
+        co2_red: { type: integer, minimum: 400, maximum: 5000 }
+    Ok:
+      type: object
+      properties:
+        ok: { type: boolean, example: true }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }

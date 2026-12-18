@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">CO₂, temperature, humidity and pressure from the meteo station</string>
+    <string name="widget_co2_unit">ppm CO₂</string>
+    <string name="widget_level_good">Fresh air</string>
+    <string name="widget_level_moderate">Getting stuffy</string>
+    <string name="widget_level_high">Open a window</string>
+    <string name="widget_level_unknown">No data</string>
+    <string name="widget_updated">Updated %1$s</string>
+    <string name="widget_no_data">Open the app to connect</string>
+    <string name="widget_refresh">Refresh</string>
+</resources>

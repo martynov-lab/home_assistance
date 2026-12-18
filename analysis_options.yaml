@@ -1,0 +1,17 @@
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+
+# DCM (https://dcm.dev): the same rule set as in shado.
+dcm:
+  rules:
+    - prefer-single-widget-per-file
+    - avoid-returning-widgets
+    - avoid-passing-async-when-sync-expected
+    - avoid-throw-in-catch-block
+    - no-empty-block
+    - prefer-commenting-analyzer-ignores

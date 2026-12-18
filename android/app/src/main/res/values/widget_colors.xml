@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_background">#FFFFFFFF</color>
+    <color name="widget_button">#FFF3F6F8</color>
+    <color name="widget_text">#FF0F1B24</color>
+    <color name="widget_text_secondary">#FF51616E</color>
+    <color name="widget_good">#FF16A34A</color>
+    <color name="widget_moderate">#FFE08A00</color>
+    <color name="widget_high">#FFE11D48</color>
+    <color name="widget_temperature">#FFF97316</color>
+    <color name="widget_humidity">#FF3B82F6</color>
+    <color name="widget_pressure">#FF8B5CF6</color>
+</resources>
